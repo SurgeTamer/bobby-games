@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ROLE_LABEL, listUsers, ordersFor, type User } from './auth'
+import { ROLE_LABEL, listUsers, type User } from './auth'
+import { OrdersPanel } from './OrderTracking'
 import { Link } from './nav'
-import { money } from './data'
 
 function Field({
   id,
@@ -114,7 +114,7 @@ export function RegisterPage({
       >
         <Field id="reg-name" label="имя" name="name" autoComplete="name" required placeholder="как к вам обращаться" />
         <Field id="reg-email" label="электронная почта" type="email" name="email" autoComplete="email" required />
-        <Field id="reg-password" label="пароль" type="password" name="password" autoComplete="new-password" required placeholder="минимум 6 символов" />
+        <Field id="reg-password" label="пароль" type="password" name="password" autoComplete="new-password" required placeholder="минимум 8 символов" />
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <button className="btn btn--acid" type="submit" disabled={pending}>{pending ? 'создаём…' : 'создать аккаунт'}</button>
         <p className="account-switch">Уже есть аккаунт? <Link href="/login">войти</Link></p>
@@ -125,16 +125,18 @@ export function RegisterPage({
 
 export function CabinetPage({
   user,
+  selectedOrderId,
   onSave,
   onLogout,
+  onOrderResolved,
 }: {
   user: User
+  selectedOrderId: string | null
   onSave: (patch: { name: string; phone: string; address: string }) => Promise<void>
   onLogout: () => void
+  onOrderResolved: () => void
 }) {
-  const [orders, setOrders] = useState<Awaited<ReturnType<typeof ordersFor>>>([])
   const [note, setNote] = useState('')
-  useEffect(() => { void ordersFor().then(setOrders) }, [])
   return (
     <main className="account-page account-page--wide">
       <nav className="crumbs" aria-label="Навигация">
@@ -188,28 +190,7 @@ export function CabinetPage({
           </div>
         </form>
 
-        <section className="account-card">
-          <h2>заказы</h2>
-          {orders.length === 0 ? (
-            <p className="empty">Пока пусто. Оформите корзину — заявка появится здесь.</p>
-          ) : (
-            <ul className="order-list">
-              {orders.map((order) => (
-                <li key={order.id}>
-                  <div>
-                    <strong>{new Date(order.createdAt).toLocaleDateString('ru-RU')}</strong>
-                    <p>{order.items.map((i) => `${i.title} × ${i.quantity}`).join(', ')}</p>
-                  </div>
-                  <div className="order-list__meta">
-                    <span className="chip is-active">{order.status}</span>
-                    <strong>{money(order.total)}</strong>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link className="text-link" href="/catalog">в каталог →</Link>
-        </section>
+        <OrdersPanel key={selectedOrderId ?? 'orders'} selectedOrderId={selectedOrderId} onOrderResolved={onOrderResolved} />
       </div>
     </main>
   )
@@ -217,7 +198,7 @@ export function CabinetPage({
 
 export function AdminPage({ user }: { user: User }) {
   const [users, setUsers] = useState<User[]>([])
-  useEffect(() => { void listUsers().then(setUsers) }, [])
+  useEffect(() => { void listUsers().then(setUsers).catch(() => {}) }, [])
   const clients = users.filter((u) => u.role === 'client')
   return (
     <main className="account-page account-page--wide">
@@ -231,10 +212,11 @@ export function AdminPage({ user }: { user: User }) {
       <div className="account-head">
         <div>
           <h1>админка</h1>
-          <p className="account-lead">Клиенты магазина. Заказы каждого — в его кабинете.</p>
+          <p className="account-lead">Пользователи и состояние оформления заказов.</p>
         </div>
         <span className="tag">{ROLE_LABEL[user.role]}</span>
       </div>
+      <div className="account-layout">
       <section className="account-card">
         <h2>пользователи · {users.length}</h2>
         <ul className="order-list">
@@ -250,6 +232,8 @@ export function AdminPage({ user }: { user: User }) {
         </ul>
         {clients.length === 0 ? <p className="empty">Клиентов пока нет — кто-то должен зарегистрироваться.</p> : null}
       </section>
+      <OrdersPanel diagnostics />
+      </div>
     </main>
   )
 }

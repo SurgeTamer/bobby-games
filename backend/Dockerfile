@@ -1,12 +1,11 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
-COPY BobbyGames.Api.csproj .
-RUN dotnet restore
 COPY . .
-RUN dotnet publish -c Release -o /app --no-restore
+ARG PROJECT
+RUN dotnet publish "$PROJECT" -c Release -o /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app .
 EXPOSE 8080
-ENTRYPOINT ["dotnet", "BobbyGames.Api.dll"]
+ENTRYPOINT ["sh", "-c", "exec dotnet \"$SERVICE_DLL\""]

@@ -2,12 +2,17 @@ import axios from 'axios'
 
 export type Role = 'guest' | 'client' | 'admin'
 export type User = { id: string; name: string; email: string; role: Exclude<Role, 'guest'>; phone: string; address: string }
-export type Order = { id: string; userId: string; items: { gameId: string; title: string; price: number; quantity: number }[]; total: number; createdAt: string; status: string }
+export type Order = { id: string; userId: string; items: { gameId: string; title: string; price: number; quantity: number }[]; total: number; createdAt: string; status: string; failureReason?: string | null }
+export type OrderTracking = {
+  order: Order
+  events: { id: number; occurredAt: string; title: string; detail: string | null }[]
+  diagnostics: { step: string; waitingFor: string; retryCount: number; updatedAt: string } | null
+}
 export type CartItem = { id: string; gameId: string; title: string; price: number; qty: number }
 
 const TOKEN_KEY = 'bobby.token'
 const USER_KEY = 'bobby.user'
-const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5066/api' })
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' })
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)
@@ -59,6 +64,35 @@ export const listUsers = () => call<User[]>(api.get('/users'))
 export const ordersFor = () => call<Order[]>(api.get('/orders'))
 export const placeOrder = () => call<Order>(api.post('/orders'))
 export const loadGames = <T,>() => call<T[]>(api.get('/games'))
+
+export async function watchOrder(id: string, diagnostics: boolean, signal: AbortSignal, onData: (data: OrderTracking) => void) {
+  const token = localStorage.getItem(TOKEN_KEY)
+  const url = api.getUri({ url: `/orders/${encodeURIComponent(id)}/events`, params: { diagnostics } })
+  const response = await fetch(url, { signal, headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token ?? ''}` } })
+  if (response.status === 401) return 'Войдите заново, чтобы открыть заказ.'
+  if (response.status === 403 || response.status === 404) return 'Заказ недоступен.'
+  if (!response.ok || !response.body) throw new Error('Не удалось подключиться к истории заказа')
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return
+      buffer += value
+      let end = buffer.indexOf('\n\n')
+      while (end >= 0) {
+        const frame = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        const data = frame.split('\n').find(line => line.startsWith('data: '))
+        if (data) onData(JSON.parse(data.slice(6)) as OrderTracking)
+        end = buffer.indexOf('\n\n')
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
 
 type ApiCart = { items: { id: string; gameId: string; title: string; price: number; quantity: number }[] }
 const cartItems = (cart: ApiCart): CartItem[] => cart.items.map((item) => ({ ...item, qty: item.quantity }))

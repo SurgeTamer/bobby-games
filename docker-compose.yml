@@ -1,42 +1,122 @@
+x-api: &api
+  environment: &api-env
+    ASPNETCORE_URLS: http://+:8080
+    Jwt__PublicKeyPath: /run/keys/public.pem
+    RabbitMq__Uri: amqp://${RABBIT_USER:?run scripts/setup-local.sh}:${RABBIT_PASSWORD:?run scripts/setup-local.sh}@rabbitmq:5672/
+  volumes:
+    - ./.local/keys/public.pem:/run/keys/public.pem:ro
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:16-alpine
+    entrypoint: ["sh", "/opt/bobby/start-primary.sh"]
+    command: ["postgres", "-c", "hba_file=/opt/bobby/pg_hba.conf", "-c", "wal_keep_size=128MB"]
     environment:
-      POSTGRES_DB: bobby_games
-      POSTGRES_USER: bobby
-      POSTGRES_PASSWORD: bobby
-    ports:
-      - "5432:5432"
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup-local.sh}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?run scripts/setup-local.sh}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?run scripts/setup-local.sh}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?run scripts/setup-local.sh}
+      BASKET_DB_PASSWORD: ${BASKET_DB_PASSWORD:?run scripts/setup-local.sh}
+      ORDERING_DB_PASSWORD: ${ORDERING_DB_PASSWORD:?run scripts/setup-local.sh}
+    ports: ["127.0.0.1:5432:5432"]
     volumes:
-      - bobby-postgres:/var/lib/postgresql/data
+      - bobby-services-postgres:/var/lib/postgresql/data
+      - bobby-postgres-failover:/var/lib/postgresql/failover:ro
+      - ./scripts/postgres/start-primary.sh:/opt/bobby/start-primary.sh:ro
+      - ./scripts/postgres/pg_hba.conf:/opt/bobby/pg_hba.conf:ro
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+      - ./scripts/postgres/init-replication.sh:/opt/bobby/init-replication.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bobby -d bobby_games"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: on-failure
 
-  backend:
-    build:
-      context: ./backend
+  postgres-replica:
+    image: postgres:16-alpine
+    entrypoint: ["sh", "/opt/bobby/start-replica.sh"]
     environment:
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Database: Host=postgres;Port=5432;Database=bobby_games;Username=bobby;Password=bobby
-      Jwt__Key: docker-development-key-change-in-production-2026
+      PGDATA: /var/lib/postgresql/data/cluster
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?run scripts/setup-local.sh}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - bobby-postgres-replica:/var/lib/postgresql/data
+      - bobby-postgres-failover:/var/lib/postgresql/failover
+      - ./scripts/postgres/start-replica.sh:/opt/bobby/start-replica.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:?run scripts/setup-local.sh}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?run scripts/setup-local.sh}
     ports:
-      - "5066:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes: [bobby-rabbitmq:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  identity:
+    <<: *api
+    build: { context: ./backend, args: { PROJECT: Services/Identity/BobbyGames.Identity.csproj } }
+    environment:
+      <<: *api-env
+      SERVICE_DLL: BobbyGames.Identity.dll
+      Jwt__PrivateKeyPath: /run/keys/private.pem
+      ConnectionStrings__Database: Host=postgres,postgres-replica;Target Session Attributes=read-write;Host Recheck Seconds=2;Database=identity;Username=identity;Password=${IDENTITY_DB_PASSWORD}
+      Seed__AdminEmail: ${ADMIN_EMAIL:-admin@bobby.games}
+      Seed__AdminPassword: ${ADMIN_PASSWORD:?run scripts/setup-local.sh}
+    volumes:
+      - ./.local/keys/public.pem:/run/keys/public.pem:ro
+      - ./.local/keys/private.pem:/run/keys/private.pem:ro
+
+  catalog:
+    <<: *api
+    build: { context: ./backend, args: { PROJECT: Services/Catalog/BobbyGames.Catalog.csproj } }
+    environment:
+      <<: *api-env
+      SERVICE_DLL: BobbyGames.Catalog.dll
+      ConnectionStrings__Database: Host=postgres,postgres-replica;Target Session Attributes=read-write;Host Recheck Seconds=2;Database=catalog;Username=catalog;Password=${CATALOG_DB_PASSWORD}
+
+  basket:
+    <<: *api
+    build: { context: ./backend, args: { PROJECT: Services/Basket/BobbyGames.Basket.csproj } }
+    environment:
+      <<: *api-env
+      SERVICE_DLL: BobbyGames.Basket.dll
+      ConnectionStrings__Database: Host=postgres,postgres-replica;Target Session Attributes=read-write;Host Recheck Seconds=2;Database=basket;Username=basket;Password=${BASKET_DB_PASSWORD}
+      Services__Catalog: http://catalog:8080
+
+  ordering:
+    <<: *api
+    build: { context: ./backend, args: { PROJECT: Services/Ordering/BobbyGames.Ordering.csproj } }
+    environment:
+      <<: *api-env
+      SERVICE_DLL: BobbyGames.Ordering.dll
+      ConnectionStrings__Database: Host=postgres,postgres-replica;Target Session Attributes=read-write;Host Recheck Seconds=2;Database=ordering;Username=ordering;Password=${ORDERING_DB_PASSWORD}
 
   frontend:
-    build:
-      context: ./frontend
-      args:
-        VITE_API_URL: /api
-    ports:
-      - "3000:80"
-    depends_on:
-      - backend
+    build: { context: ./frontend, args: { VITE_API_URL: /api } }
+    ports: ["3000:80"]
+    depends_on: [identity, catalog, basket, ordering]
+    restart: unless-stopped
 
 volumes:
-  bobby-postgres:
+  bobby-services-postgres:
+  bobby-postgres-replica:
+  bobby-postgres-failover:
+  bobby-rabbitmq:

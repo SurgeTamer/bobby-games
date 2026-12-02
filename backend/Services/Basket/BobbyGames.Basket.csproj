@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup><ProjectReference Include="../../Shared/BobbyGames.Shared.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../Shared/Infrastructure/BobbyGames.Infrastructure.csproj" /></ItemGroup>
+</Project>

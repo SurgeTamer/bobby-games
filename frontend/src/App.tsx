@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AdminPage, CabinetPage, LoginPage, RegisterPage } from './Account'
+import { DemoGame } from './DemoGame'
 import { addCartItem, currentUser, loadCart, loadGames, loginUser, logoutUser, placeOrder, publicRole, registerUser, removeCartItem, updateUser, type CartItem, type User } from './auth'
 import { CATALOG, FEATURED, GENRES, MARQUEE, PICKS, money, parseGenres, type Filter, type Product } from './data'
 import { Link, go } from './nav'
@@ -77,6 +78,7 @@ function ProductPage({ product, onAdd }: { product?: Product; onAdd: (product: P
             <strong className="price">{money(product.price)}</strong>
             <button className="btn btn--acid" type="button" onClick={() => onAdd(product)}>в корзину</button>
           </div>
+          {product.cats.includes('duo') ? <Link className="text-link" href="/play">Попробовать игры на двоих →</Link> : null}
         </div>
       </article>
     </main>
@@ -334,6 +336,7 @@ function App() {
   const [query, setQuery] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
+  const [placingOrder, setPlacingOrder] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [toast, setToast] = useState('')
   const [user, setUser] = useState<User | null>(() => currentUser())
@@ -347,6 +350,7 @@ function App() {
   const isRegister = path === '/register'
   const isAccount = path === '/account'
   const isAdmin = path === '/admin'
+  const demoMatch = path.match(/^\/play(?:\/([0-9a-fA-F-]{36}))?\/?$/)
   const productMatch = path.match(/^\/product\/([^/]+)\/?$/)
   const productId = productMatch ? decodeURIComponent(productMatch[1]) : ''
   const isProduct = productMatch !== null
@@ -360,6 +364,8 @@ function App() {
   function showToast(text: string) {
     setToast(text)
   }
+
+  const refreshCart = useCallback(() => { void loadCart().then(setCart).catch(() => {}) }, [])
 
   async function addItem(product: Product) {
     if (!user) {
@@ -451,6 +457,7 @@ function App() {
           <Link href="/" className={isHome ? 'is-active' : undefined} onClick={() => setMenuOpen(false)}>главная</Link>
           <Link href="/catalog" className={isCatalog ? 'is-active' : undefined} onClick={() => setMenuOpen(false)}>каталог</Link>
           <Link href="/catalog?tag=новинка" onClick={() => setMenuOpen(false)}>новинки</Link>
+          <Link href="/play" className={demoMatch ? 'is-active' : undefined} onClick={() => setMenuOpen(false)}>мини-игры</Link>
           <Link href={isHome ? '#about' : '/#about'} onClick={() => setMenuOpen(false)}>про нас</Link>
           {user ? (
             <Link href="/account" className={isAccount ? 'is-active' : undefined} onClick={() => setMenuOpen(false)}>кабинет</Link>
@@ -539,6 +546,8 @@ function App() {
       ) : isAccount && user ? (
         <CabinetPage
           user={user}
+          selectedOrderId={url.searchParams.get('order')}
+          onOrderResolved={refreshCart}
           onSave={async (patch) => {
             setUser(await updateUser(user.id, patch))
           }}
@@ -552,6 +561,8 @@ function App() {
         />
       ) : isAdmin && user?.role === 'admin' ? (
         <AdminPage user={user} />
+      ) : demoMatch ? (
+        <DemoGame key={demoMatch[1] ?? 'new'} id={demoMatch[1]?.toLowerCase()} />
       ) : isProduct ? (
         <ProductPage product={catalog.find((game) => game.id === productId)} onAdd={addItem} />
       ) : isLogin || isRegister || isAccount || isAdmin ? null : (
@@ -624,6 +635,7 @@ function App() {
               <button
                 className="btn btn--acid"
                 type="button"
+                disabled={placingOrder}
                 onClick={async () => {
                   if (!user) {
                     setCartOpen(false)
@@ -631,14 +643,20 @@ function App() {
                     return showToast('Войдите, чтобы пользоваться корзиной')
                   }
                   if (!cart.length) return showToast('Корзина пустая')
-                  await placeOrder()
-                  setCart([])
-                  setCartOpen(false)
-                  go('/account')
-                  showToast('Заказ принят — он в кабинете')
+                  setPlacingOrder(true)
+                  try {
+                    const order = await placeOrder()
+                    setCartOpen(false)
+                    go(`/account?order=${encodeURIComponent(order.id)}`)
+                    showToast('Заказ оформляется — следите за статусом в кабинете')
+                  } catch (error) {
+                    showToast(error instanceof Error ? error.message : 'Не удалось оформить заказ')
+                  } finally {
+                    setPlacingOrder(false)
+                  }
                 }}
               >
-                {user ? 'оформить' : 'войти'}
+                {placingOrder ? 'оформляем…' : user ? 'оформить' : 'войти'}
               </button>
             </footer>
           </aside>
