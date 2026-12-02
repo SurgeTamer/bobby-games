@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { seatLabel, type Auction, type Match, type Seat } from './demoGames'
 
-const symbols: Record<string, string> = { камень: '◆', ягода: '●', перо: '✦' }
+import { Island, Specimen } from './GamePieces'
+
+const lotNames = ['Лунный опал', 'Око кометы', 'Кольца Ориона', 'Сердце туманности']
 
 export function DraftBoard({ match, canPlay, onPick }: { match: Match; canPlay: boolean; onPick: (tile: number) => void }) {
   return (
@@ -11,11 +13,23 @@ export function DraftBoard({ match, canPlay, onPick }: { match: Match; canPlay: 
         {match.tiles.map(tile => (
           <button key={tile.id} className="demo-tile" data-kind={tile.kind} data-owner={tile.owner}
             type="button" disabled={!canPlay || tile.owner !== null} onClick={() => onPick(tile.id)}>
-            <span className="demo-symbol" aria-hidden="true">{symbols[tile.kind]}</span>
+            <Specimen tile={tile} />
             <strong>{tile.name}</strong>
-            <span>{tile.points} {tile.owner ? `· ${seatLabel[tile.owner]}` : `· ${tile.kind}`}</span>
+            <span>{tile.points} оч. {tile.owner ? `· ${seatLabel[tile.owner]}` : `· ${tile.kind}`}</span>
           </button>
         ))}
+      </div>
+      <div className="forest-collections" aria-label="Коллекции игроков">
+        {(['host', 'guest'] as const).map(seat => {
+          const finds = match.tiles.filter(tile => tile.owner === seat)
+          return <div key={seat}>
+            <strong>{seatLabel[seat]}</strong>
+            <span>{finds.length} из {match.moveLimit / 2}</span>
+            <ul aria-label={`Находки: ${seatLabel[seat]}`}>
+              {finds.map(tile => <li key={tile.id} title={tile.name} aria-label={tile.name}><Specimen tile={tile} /></li>)}
+            </ul>
+          </div>
+        })}
       </div>
     </>
   )
@@ -37,7 +51,7 @@ export function BeaconsBoard({ match, canPlay, onPick }: { match: Match; canPlay
             <button key={tile.id} className="beacon-island" type="button" data-influence={tile.influence}
               aria-label={`${tile.name}, ${tile.points} оч., ${tile.owner ? `маяк, ${seatLabel[tile.owner]}` : influence}`}
               disabled={!canPlay || tile.owner !== null} onClick={() => onPick(tile.id)}>
-              {tile.owner ? <span aria-hidden="true" className="beacon-marker">▲</span> : null}
+              <Island tile={tile} />
               <strong aria-hidden="true">{tile.points}</strong>
             </button>
           )
@@ -60,7 +74,9 @@ export function AuctionBoard({ auction, player, canPlay, onBid }: {
       <ol className="auction-lots" aria-label="Ценность лотов по раундам">
         {auction.lotValues.map((points, index) => (
           <li key={index} aria-current={index + 1 === round ? 'step' : undefined}>
-            <span>Раунд {index + 1}</span>
+            <span>Лот 0{index + 1}</span>
+            <i aria-hidden="true" className={'orb orb--' + index} />
+            <b>{lotNames[index]}</b>
             <strong>{points} оч.</strong>
           </li>
         ))}
@@ -76,6 +92,12 @@ export function AuctionBoard({ auction, player, canPlay, onBid }: {
                 }} />
               </label>
               <button className="btn btn--acid" type="submit">Сделать ставку</button>
+              <div className="coin-tray" role="group" aria-label="Быстрый выбор ставки">
+                {Array.from({ length: limit }, (_, index) => <button key={index} type="button"
+                  aria-label={`Ставка в монетах: ${index + 1}`} data-selected={index < bid}
+                  onClick={() => setCoins(index + 1)}>●</button>)}
+              </div>
+              <small>После ставки останется {limit - bid} из {limit} монет</small>
             </form>
           ) : null}
           {player && hasBid ? <p role="status">Ставка принята. Ждём соперника.</p> : null}

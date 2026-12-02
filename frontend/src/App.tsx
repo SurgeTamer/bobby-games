@@ -5,6 +5,11 @@ import { addCartItem, currentUser, loadCart, loadGames, loginUser, logoutUser, p
 import { CATALOG, FEATURED, GENRES, MARQUEE, PICKS, money, parseGenres, type Filter, type Product } from './data'
 import { Link, go } from './nav'
 
+function ProductCover({ id, eager = false }: { id: string; eager?: boolean }) {
+  if (!CATALOG.some(product => product.id === id)) return <span className="card__mark" aria-hidden="true">*</span>
+  return <img className="product-cover" src={`/game-covers/${id}.webp`} alt="" loading={eager ? 'eager' : 'lazy'} />
+}
+
 function ProductCard({
   product,
   overlay,
@@ -18,7 +23,7 @@ function ProductCard({
     <article className="card">
       <Link className="card__open" href={`/product/${product.id}`}>
         <div className={`card__media card__media--${product.media}`}>
-          <span className="card__mark">*</span>
+          <ProductCover id={product.id} eager={!!overlay} />
           {overlay ? <span className="tag tag--overlay">{overlay}</span> : null}
         </div>
         <div className="card__body">
@@ -66,7 +71,7 @@ function ProductPage({ product, onAdd }: { product?: Product; onAdd: (product: P
       </nav>
       <article className="product">
         <div className={`product__media card__media--${product.media}`}>
-          <span className="card__mark">*</span>
+          <ProductCover id={product.id} eager />
         </div>
         <div className="product__info">
           <span className="tag">{product.tag}</span>

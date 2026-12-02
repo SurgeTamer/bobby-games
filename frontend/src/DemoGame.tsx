@@ -148,7 +148,8 @@ export function DemoGame({ id }: { id?: string }) {
         <Link href="/catalog">Каталог</Link><span aria-hidden="true">•</span>
         {id ? <Link href="/play">Мини-игры</Link> : <span>Мини-игры</span>}
       </nav>
-      <header className="demo-heading">
+      <header className={game ? 'demo-heading game-banner' : 'demo-heading'}>
+        {game ? <img className="game-banner__art" src={game.cover} alt="" /> : null}
         <h1>{game?.title ?? (id ? 'Игровая комната' : 'Игры на двоих')}</h1>
         {!id ? <p className="account-lead">Выберите игру и отправьте ссылку второму игроку.</p> : null}
         {game && match ? (
@@ -171,7 +172,7 @@ export function DemoGame({ id }: { id?: string }) {
                 <h2>{item.title}</h2>
                 <p>{item.description}</p>
                 <button className="btn btn--primary" type="button" aria-label={`Играть: ${item.title}`}
-                  onClick={() => void enter(item.id)} disabled={pending}>Играть</button>
+                  onClick={() => void enter(item.id)} disabled={pending}>Играть <span aria-hidden="true">↗</span></button>
               </div>
             </article>
           ))}
